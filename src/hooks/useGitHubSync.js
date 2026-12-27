@@ -16,8 +16,11 @@ const ACCENT_CYCLE = [
   'from-teal-400/25 via-emerald-400/15 to-transparent',
 ]
 
-const PINNED_ENDPOINT = import.meta.env.VITE_GITHUB_PINS_API ||
-  `${import.meta.env.BASE_URL}api/github-pins`
+const PINNED_ENDPOINTS = [
+  ...(import.meta.env.VITE_GITHUB_PINS_API ? [import.meta.env.VITE_GITHUB_PINS_API] : []),
+  ...(import.meta.env.DEV ? [`${import.meta.env.BASE_URL}api/github-pins`] : []),
+  `https://pinned.berrysauce.dev/get/${profile.handle}`,
+]
 
 const PIN_REFRESH_MS = 60 * 1000
 const REPO_REFRESH_MS = 10 * 60 * 1000
@@ -39,11 +42,21 @@ async function fetchWithTimeout(url, signal, timeoutMs = 8000) {
 }
 
 async function fetchPinnedFromSources(signal) {
-  const data = await fetchWithTimeout(PINNED_ENDPOINT, signal, 15000)
-  if (Array.isArray(data) && data.every((item) => item && typeof item.name === 'string')) {
-    return data
+  for (const endpoint of PINNED_ENDPOINTS) {
+    try {
+      const data = await fetchWithTimeout(endpoint, signal, 10000)
+      if (
+        Array.isArray(data) &&
+        data.every((item) => item && typeof (item.name || item.repo) === 'string')
+      ) {
+        return data
+      }
+    } catch (error) {
+      if (error.name === 'AbortError' && signal.aborted) throw error
+      // Try next pinned endpoint
+    }
   }
-  throw new Error('Invalid GitHub pin response.')
+  throw new Error('Unable to load GitHub pins from any endpoint.')
 }
 
 function normalizePinnedItem(raw, index, repoLookup) {
